@@ -185,6 +185,90 @@ vector<int> bfsMatrixListQueue(const Matrix& graph) {
     return order;
 }
 
+// Обход списков смежности очередью на связном списке
+vector<int> bfsAdjacencyListListQueue(const AdjacencyList& graph) {
+    const int size = static_cast<int>(graph.size());
+    vector<bool> visited(size, false);
+    vector<int> order;
+    ListQueue queue;
+
+    for (int start = 0; start < size; ++start) {
+        if (visited[start]) {
+            continue;
+        }
+
+        visited[start] = true;
+        queue.push(start);
+
+        while (!queue.empty()) {
+            int vertex = queue.pop();
+            order.push_back(vertex);
+
+            for (int neighbor : graph[vertex]) {
+                if (!visited[neighbor]) {
+                    visited[neighbor] = true;
+                    queue.push(neighbor);
+                }
+            }
+        }
+    }
+
+    return order;
+}
+
+// Поиск компонент связности графа с помощью BFS
+vector<vector<int>> findConnectedComponents(const AdjacencyList& graph) {
+    const int size = static_cast<int>(graph.size());
+    vector<bool> visited(size, false);
+    vector<vector<int>> components;
+    queue<int> queue;
+
+    for (int start = 0; start < size; ++start) {
+        if (visited[start]) {
+            continue;
+        }
+
+        // Каждая ещё не посещённая вершина начинает новую компоненту
+        vector<int> component;
+        visited[start] = true;
+        queue.push(start);
+
+        while (!queue.empty()) {
+            int vertex = queue.front();
+            queue.pop();
+            component.push_back(vertex);
+
+            for (int neighbor : graph[vertex]) {
+                if (!visited[neighbor]) {
+                    visited[neighbor] = true;
+                    queue.push(neighbor);
+                }
+            }
+        }
+
+        // Все достижимые вершины образуют одну компоненту связности
+        components.push_back(component);
+    }
+
+    return components;
+}
+
+// Вывод компонент связности
+void printConnectedComponents(const vector<vector<int>>& components) {
+    cout << "\nКоличество компонент связности: " << components.size() << '\n';
+
+    for (size_t i = 0; i < components.size(); ++i) {
+        cout << "Компонента " << i + 1 << ": ";
+        for (int vertex : components[i]) {
+            cout << vertex + 1 << ' ';
+        }
+        if (components[i].size() == 1) {
+            cout << "(изолированная вершина)";
+        }
+        cout << '\n';
+    }
+}
+
 // Измерение среднего времени обхода матрицы
 double measureTime(const Matrix& graph, bool useListQueue, int repetitions) {
     volatile size_t result = 0;
@@ -201,19 +285,46 @@ double measureTime(const Matrix& graph, bool useListQueue, int repetitions) {
     return chrono::duration<double, milli>(end - begin).count() / repetitions;
 }
 
-// Сравнение времени работы очередей
+// Измерение среднего времени обхода списков смежности
+double measureTimeAdjacencyList(const AdjacencyList& graph,
+                                bool useListQueue, int repetitions) {
+    volatile size_t result = 0;
+    const auto begin = chrono::steady_clock::now();
+    for (int i = 0; i < repetitions; ++i) {
+        if (useListQueue) {
+            result += bfsAdjacencyListListQueue(graph).size();
+        } else {
+            result += bfsAdjacencyList(graph).size();
+        }
+    }
+    const auto end = chrono::steady_clock::now();
+    (void)result;
+    return chrono::duration<double, milli>(end - begin).count() / repetitions;
+}
+
+// Сравнение времени работы четырёх вариантов BFS
 void benchmark(mt19937& generator) {
-    const vector<int> sizes{100, 300, 600};
+    const vector<int> sizes{100, 300, 600, 1000, 2000};
     cout << "\nСравнение обходов, среднее время в миллисекундах\n";
-    cout << "Вершины | queue | очередь-список\n";
+    cout << "Вершины | Матрица (queue) | Матрица (ListQueue) | Список (queue) | Список (ListQueue)\n";
+
     for (int size : sizes) {
         Matrix graph = generateMatrix(size, 0.03, generator);
+        AdjacencyList list = makeAdjacencyList(graph);
+
         int repetitions = size <= 100 ? 100 : (size <= 300 ? 30 : 10);
-        double standard = measureTime(graph, false, repetitions);
-        double custom = measureTime(graph, true, repetitions);
-        cout << setw(7) << size << " | "
-                  << fixed << setprecision(4) << setw(10) << standard
-                  << " | " << setw(14) << custom << '\n';
+
+        double matrixStandard = measureTime(graph, false, repetitions);
+        double matrixCustom = measureTime(graph, true, repetitions);
+        double listStandard = measureTimeAdjacencyList(list, false, repetitions);
+        double listCustom = measureTimeAdjacencyList(list, true, repetitions);
+
+        cout << setw(7) << size
+             << fixed << setprecision(4)
+             << " | " << setw(15) << matrixStandard
+             << " | " << setw(19) << matrixCustom
+             << " | " << setw(14) << listStandard
+             << " | " << setw(18) << listCustom << '\n';
     }
 }
 
@@ -242,50 +353,96 @@ int main() {
         cin.clear();
         cin.ignore(numeric_limits<streamsize>::max(), '\n');
     }
-    while (true) {
-        cout << "Введите начальную вершину от 1 до " << size << ": ";
-        if (cin >> start && start >= 1 && start <= size) {
-            break;
-        }
-        cout << "Некорректный номер вершины.\n";
-        cin.clear();
-        cin.ignore(numeric_limits<streamsize>::max(), '\n');
-    }
-
     Matrix graph = generateMatrix(size, probability, generator);
     cout << "\nМатрица смежности:\n";
     printMatrix(graph);
+
+    AdjacencyList list = makeAdjacencyList(graph);
+
+    // Поиск и вывод всех компонент связности графа
+    vector<vector<int>> components = findConnectedComponents(list);
+    printConnectedComponents(components);
+
+    // Проверяем, есть ли хотя бы одна неизолированная вершина
+    bool hasNonIsolatedVertex = false;
+    for (const auto& neighbors : list) {
+        if (!neighbors.empty()) {
+            hasNonIsolatedVertex = true;
+            break;
+        }
+    }
+
+    // Выбор начальной вершины с проверкой на изолированность
+    if (hasNonIsolatedVertex) {
+        while (true) {
+            cout << "Введите начальную вершину от 1 до " << size << ": ";
+
+            if (cin >> start && start >= 1 && start <= size) {
+                if (list[start - 1].empty()) {
+                    cout << "Вершина " << start
+                         << " изолирована. Выберите другую вершину.\n";
+                    continue;
+                }
+                break;
+            }
+
+            if (cin.eof()) {
+                return 0;
+            }
+
+            cout << "Некорректный номер вершины.\n";
+            cin.clear();
+            cin.ignore(numeric_limits<streamsize>::max(), '\n');
+        }
+    } else {
+        cout << "Все вершины графа изолированы. "
+             << "Выбрать неизолированную начальную вершину невозможно.\n";
+    }
 
     vector<int> matrixOrder = bfsMatrix(graph);
     cout << "\nОбход матрицы (все компоненты): ";
     for (int vertex : matrixOrder) {
         cout << vertex + 1 << ' ';
     }
-    cout << "\nОбход от вершины " << start << ": ";
-    vector<int> fromStart;
-    vector<bool> visited(size, false);
-    queue<int> queue;
-    int source = start - 1;
-    visited[source] = true;
-    queue.push(source);
-    while (!queue.empty()) {
-        int vertex = queue.front();
-        queue.pop();
-        fromStart.push_back(vertex);
-        for (int neighbor = 0; neighbor < size; ++neighbor) {
-            if (graph[vertex][neighbor] != 0 && !visited[neighbor]) {
-                visited[neighbor] = true;
-                queue.push(neighbor);
+    if (hasNonIsolatedVertex) {
+        cout << "\nОбход от вершины " << start << ": ";
+        vector<int> fromStart;
+        vector<bool> visited(size, false);
+        queue<int> queue;
+        int source = start - 1;
+        visited[source] = true;
+        queue.push(source);
+        while (!queue.empty()) {
+            int vertex = queue.front();
+            queue.pop();
+            fromStart.push_back(vertex);
+            for (int neighbor = 0; neighbor < size; ++neighbor) {
+                if (graph[vertex][neighbor] != 0 && !visited[neighbor]) {
+                    visited[neighbor] = true;
+                    queue.push(neighbor);
+                }
             }
         }
+        for (int vertex : fromStart) {
+            cout << vertex + 1 << ' ';
+        }
     }
-    for (int vertex : fromStart) {
-        cout << vertex + 1 << ' ';
-    }
+
     cout << "\nОбход списков смежности: ";
-    for (int vertex : bfsAdjacencyList(makeAdjacencyList(graph))) {
+    for (int vertex : bfsAdjacencyList(list)) {
         cout << vertex + 1 << ' ';
     }
+
+    cout << "\nОбход матрицы через ListQueue: ";
+    for (int vertex : bfsMatrixListQueue(graph)) {
+        cout << vertex + 1 << ' ';
+    }
+
+    cout << "\nОбход списков смежности через ListQueue: ";
+    for (int vertex : bfsAdjacencyListListQueue(list)) {
+        cout << vertex + 1 << ' ';
+    }
+
     cout << '\n';
 
     benchmark(generator);
